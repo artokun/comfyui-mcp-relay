@@ -23,7 +23,10 @@ export default {
     if (request.headers.get("Upgrade") !== "websocket") {
       return new Response("expected a WebSocket upgrade\n", { status: 426 });
     }
-    if (env.RELAY_ACCESS_KEY && url.searchParams.get("key") !== env.RELAY_ACCESS_KEY) {
+    // Only comfyui-mcp has the key. Browsers get in on the session's token, and there is
+    // no session until its orchestrator has connected.
+    const opens = url.searchParams.get("role") === "orchestrator";
+    if (opens && env.RELAY_ACCESS_KEY && url.searchParams.get("key") !== env.RELAY_ACCESS_KEY) {
       return new Response("unauthorized\n", { status: 401 });
     }
 

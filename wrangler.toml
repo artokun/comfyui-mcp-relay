@@ -10,10 +10,8 @@ class_name = "Relay"
 tag = "v1"
 new_sqlite_classes = ["Relay"]
 
-# Optional shared anti-abuse key so randoms on the internet can't spin up
-# sessions on your Worker and burn your Durable Object usage. Distinct from the
-# per-session bridge token (which gates actual bridge content) — this just gates
-# who can open a session at all. Set with:
+# Optional shared key so strangers cannot open sessions on your Worker and burn your
+# Durable Object usage. Only comfyui-mcp is asked for it, never a browser.
+# Set with:
 #   wrangler secret put RELAY_ACCESS_KEY
-# If unset, anyone can open a session (still content-gated by the per-session
-# token) — fine to start with, recommended once this has a public URL.
+# If unset, anyone can open a session (but only its owner can run it) — fine to start with, recommended once this has a public URL.

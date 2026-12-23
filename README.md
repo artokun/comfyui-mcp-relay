@@ -34,7 +34,7 @@ open browser tab) and relays bytes between them.
 ### Wire protocol
 
 - **Orchestrator** (single control connection):
-  `wss://<host>/s/<sessionId>?role=orchestrator&token=<token>`
+  `wss://<host>/s/<sessionId>?role=orchestrator&token=<token>&owner=<owner>`
 - **Panel** (one per tab):
   `wss://<host>/s/<sessionId>?token=<token>` (role defaults to `panel`)
 
@@ -47,25 +47,30 @@ socket standing in for N panel-tab connections) using a small JSON envelope:
 
 | Direction | Message | Meaning |
 |---|---|---|
+| DO → orchestrator | `{"t":"owned"}` | sent first: the relay checked this session's owner |
 | DO → orchestrator | `{"t":"open","id":"<connId>"}` | a new panel tab attached |
 | DO → orchestrator | `{"t":"data","id":"<connId>","d":"<raw frame>"}` | a frame from that tab |
 | DO → orchestrator | `{"t":"close","id":"<connId>"}` | that tab disconnected |
 | orchestrator → DO | `{"t":"data","id":"<connId>","d":"<raw frame>"}` | send a frame to that tab |
+| orchestrator → DO | `{"t":"close","id":"<connId>"}` | disconnect that tab |
 | orchestrator → DO | `{"t":"ping"}` | liveness probe → DO replies `{"t":"pong"}` |
 
 The DO never parses bridge-protocol JSON (hello/rid/cmd) — it's a pure byte relay
 keyed by connection id.
 
-### Auth (two independent gates)
+### Auth
 
-1. **Session token** (`?token=`) — generated fresh per `connect` session by
-   comfyui-mcp, gates read/write access to that session's traffic. Whoever
-   connects first as `role=orchestrator` sets the session's token (persisted in
-   Durable Object storage so a reconnecting orchestrator after a network blip is
-   still recognized); every subsequent connection (panel or orchestrator) must
-   present the matching token.
-2. **`RELAY_ACCESS_KEY`** (optional, `?key=`) — a shared secret gating who can
-   open a session *at all*, independent of the per-session token. Protects your
+1. **Session owner** (`?owner=`): a session id is `o1-` followed by the SHA-256 of a
+   secret that only its comfyui-mcp has. The orchestrator sends the secret and the
+   relay checks it against the id. Any other id is refused with status 426, which
+   means that comfyui-mcp is older than 1.2.1 and needs an update.
+2. **Session token** (`?token=`): generated fresh per `connect` session by
+   comfyui-mcp. A panel connection must present it. The ComfyUI that the session
+   drives hands it to its visitors, so it only gets a panel as far as comfyui-mcp,
+   which then asks for proof that the browser is paired.
+3. **`RELAY_ACCESS_KEY`** (optional, `?key=`): a shared secret gating who can
+   open a session *at all*. Only the orchestrator is asked for it; browsers never
+   receive it. Set the same value as `COMFYUI_MCP_RELAY_KEY` for comfyui-mcp. Protects your
    Worker/Durable Object usage from being burned by strangers. Set it once this
    has a public URL:
    ```bash
@@ -84,7 +89,7 @@ npm run deploy
 by default — the relay uses `wss://` on the same host). Optionally bind a custom
 domain in the Cloudflare dashboard.
 
-Then point comfyui-mcp at it:
+Then point comfyui-mcp (1.2.1 or newer) at it:
 ```bash
 export COMFYUI_MCP_RELAY_URL=wss://comfyui-mcp-relay.<subdomain>.workers.dev
 export COMFYUI_MCP_TUNNEL_BACKEND=relay   # opt-in until this is the default

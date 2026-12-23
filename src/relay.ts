@@ -1,7 +1,12 @@
 export interface Env {}
 
+async function sha256Hex(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 interface Envelope {
-  t: "open" | "data" | "close" | "ping" | "pong";
+  t: "open" | "data" | "close" | "ping" | "pong" | "owned";
   id?: string;
   d?: string;
 }
@@ -19,6 +24,11 @@ interface Envelope {
  *             {t:"close", id}     that panel connection went away
  *   sends     {t:"data", id, d}   a raw bridge frame TO a specific panel connection
  *             {t:"ping"}          liveness probe -> DO replies {t:"pong"}
+ *
+ * A session id of the form o1-<sha256 of owner, hex> belongs to whoever knows `owner`:
+ * the orchestrator must also send &owner=<owner>, and gets {t:"owned"} once accepted.
+ * comfyui-mcp publishes the session's token to the pod, so the token alone must not be
+ * enough to take the orchestrator's place. No other id gets an orchestrator.
  *
  * Panel (any number — one per browser tab):
  *   connects to  /s/<sessionId>?token=<token>        (role defaults to "panel")
@@ -56,7 +66,14 @@ export class Relay {
       this.token = (await this.state.storage.get<string>("token")) ?? null;
     }
 
+    const ownerHash = url.pathname.match(/^\/s\/o1-([0-9a-f]{64})$/)?.[1];
     if (role === "orchestrator") {
+      // An unowned id's token was published, and its signed address never expires, so
+      // whoever saved it could take the session over.
+      if (!ownerHash) return new Response("update comfyui-mcp to use this relay\n", { status: 426 });
+      if ((await sha256Hex(url.searchParams.get("owner") ?? "")) !== ownerHash) {
+        return new Response("not this session's owner\n", { status: 401 });
+      }
       if (this.token !== null && this.token !== token) {
         return new Response("session token mismatch\n", { status: 401 });
       }
@@ -78,6 +95,7 @@ export class Relay {
 
     if (role === "orchestrator") {
       this.attachOrchestrator(server);
+      server.send(JSON.stringify({ t: "owned" } satisfies Envelope));
     } else {
       this.attachPanel(server);
     }
